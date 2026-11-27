@@ -1110,8 +1110,9 @@ export function deleteActivity(store: PlannerStore, id: string) {
   store.patch("activities", id, { deleted_at: nowIso() });
 }
 
+/** 그 날이 든 주의 7일 — 일요일 시작(캘린더 주 보기·변명 노트 주 보기, 달력과 같게) */
 export function weekDays(anchor: Date): Date[] {
   const s = startOfDay(anchor);
-  const monday = addDays(s, -((s.getDay() + 6) % 7));
-  return Array.from({ length: 7 }, (_, i) => addDays(monday, i));
+  const sunday = addDays(s, -s.getDay());
+  return Array.from({ length: 7 }, (_, i) => addDays(sunday, i));
 }

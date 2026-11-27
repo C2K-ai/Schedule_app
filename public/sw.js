@@ -4,7 +4,7 @@
  *  - fetch           : 오프라인 캐시 (운영 빌드에서만)
  *  - 잠금화면 카드    : 앱이 넘겨준 시점별 내용(lib/lockCard.ts)으로 '지금/다음 일정' 알림을 조용히 바꿔 단다
  */
-const VERSION = "must-v12";
+const VERSION = "must-v13";
 // 버전이 바뀌어도 지우지 않는 작은 저장소(잠금화면 카드 내용)
 const STATE = "must-state";
 // '공유 → DREAM' 으로 받은 사진·글을 앱이 꺼내 갈 때까지 잠깐 두는 곳
@@ -194,6 +194,12 @@ async function drawLock(steps) {
     open.forEach((n) => n.close());
     return;
   }
+  // 카드 제목의 일정 알림(곧 시작·정각·미시작)이 알림창에 떠 있으면 카드는 잠깐 비킨다 — 같은 일정이 두 장으로 보이지 않게.
+  // 그 알림을 밀어서 지우거나(notificationclose) 일정을 시작·완료하면(앱이 must:lock-refresh) 다시 나온다
+  if (face.taskId && (await self.registration.getNotifications({ tag: `must-${face.taskId}` })).length) {
+    open.forEach((n) => n.close());
+    return;
+  }
   if (open.some((n) => n.title === face.title && n.body === face.body)) return;
   await self.registration.showNotification(face.title, {
     body: face.body,
@@ -216,7 +222,16 @@ self.addEventListener("message", (event) => {
   const d = event.data || {};
   if (d.type === "must:lock-card" && Array.isArray(d.steps)) {
     event.waitUntil(saveLock(d.steps).then(() => drawLock(d.steps)).catch(() => undefined));
+  } else if (d.type === "must:lock-refresh") {
+    // 앱이 일정 알림을 띄우거나 치웠을 때 — 카드가 비킬지·돌아올지 다시 본다
+    event.waitUntil(refreshLock());
   }
+});
+
+// 일정 알림을 밀어서 지우면 비켜 있던 잠금화면 카드를 다시 띄운다
+self.addEventListener("notificationclose", (event) => {
+  const d = event.notification.data || {};
+  if (d.taskId) event.waitUntil(refreshLock());
 });
 
 // 크롬이 가끔 깨워 줄 때(설치한 앱) — 앱을 안 열어도 카드가 시간에 맞게 바뀐다
@@ -263,6 +278,8 @@ self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   event.waitUntil(
     (async () => {
+      // 일정 알림을 눌러 닫았으면 비켜 있던 잠금화면 카드가 돌아올 수 있게(창 열기를 늦추지 않게 기다리지 않음)
+      if (p.taskId) void refreshLock();
       let handled = false;
       // 서버가 서명해 준 토큰이 있으면 앱을 열지 않고 바로 처리
       if ((action === "snooze" || action === "start") && p.actionUrl && p.actionToken) {

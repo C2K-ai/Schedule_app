@@ -334,13 +334,19 @@ export function ReminderEngine() {
     void registerServiceWorker().then(async (reg) => {
       if (!reg) return;
       const list = await reg.getNotifications().catch(() => [] as Notification[]);
+      let closed = 0;
       for (const n of list) {
         const d = n.data as { taskId?: string; kind?: string } | null;
         const t = d?.taskId ? taskRows[d.taskId] : undefined;
         if (!t) continue;
         const stale = Boolean(t.deleted_at) || (t.status !== "planned" && !(t.status === "in_progress" && d?.kind === "end"));
-        if (stale) n.close();
+        if (stale) {
+          n.close();
+          closed++;
+        }
       }
+      // 일정 알림을 치웠으면 비켜 있던 잠금화면 카드가 돌아오게
+      if (closed) reg.active?.postMessage({ type: "must:lock-refresh" });
     });
   }, [taskRows]);
 

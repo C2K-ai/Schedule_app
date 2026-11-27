@@ -102,6 +102,8 @@ export async function showSystemNotification(n: LocalNotice) {
   try {
     if (reg) {
       await reg.showNotification(n.title, opts);
+      // 잠금화면 카드가 같은 일정을 보여 주고 있으면 비키게(sw.js drawLock)
+      if (n.taskId) reg.active?.postMessage({ type: "must:lock-refresh" });
     } else {
       new Notification(n.title, opts);
     }

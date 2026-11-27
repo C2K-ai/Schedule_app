@@ -15,6 +15,8 @@ const HORIZON = 3 * DAY;
 export interface LockFace {
   title: string;
   body: string;
+  /** 카드 제목의 일정(지금·다음) — 그 일정 알림이 알림창에 떠 있으면 카드는 잠깐 비킨다(sw.js drawLock, 같은 내용 두 장 막기) */
+  taskId?: string;
 }
 /** at 부터 다음 단계 전까지 보여 줄 내용. face 가 null 이면 카드를 내린다 */
 export interface LockStep {
@@ -71,7 +73,7 @@ export function lockFace(tasks: Task[], at: number): LockFace | null {
   } else {
     return null;
   }
-  return { title, body: lines.join("\n") };
+  return { title, body: lines.join("\n"), ...(head ? { taskId: head.id } : {}) };
 }
 
 /** 지금부터 HORIZON 동안 카드 내용이 바뀌는 시점들 — 같은 내용이 이어지면 하나로 */

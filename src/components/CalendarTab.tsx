@@ -24,14 +24,14 @@ export const MOODS = [
   { v: 5, e: "😄", label: "최고" },
 ];
 
-/** 월요일 시작 6주 칸 */
+/** 일요일 시작 6주 칸(일 → 토, 사용자 요청 2026-11-27) */
 function monthCells(month: Date): Date[] {
   const first = new Date(month.getFullYear(), month.getMonth(), 1);
-  const start = addDays(first, -((first.getDay() + 6) % 7));
+  const start = addDays(first, -first.getDay());
   return Array.from({ length: 42 }, (_, i) => addDays(start, i));
 }
 
-const ORDER = [1, 2, 3, 4, 5, 6, 0];
+const ORDER = [0, 1, 2, 3, 4, 5, 6];
 
 /** 하루 노트 — 그날 할 것·생각·느낌. 칸을 벗어나거나 잠깐 멈추면 자동 저장 */
 function DayNote({ day }: { day: Date }) {

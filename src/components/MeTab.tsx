@@ -14,6 +14,8 @@ import { fmtHM } from "./Study";
 import { Card, cx, IconButton, Segmented } from "./ui";
 
 const MON_FIRST = [1, 2, 3, 4, 5, 6, 0];
+/** 달력 칸은 일요일부터(캘린더 탭과 같게) — 주간 통계는 그대로 월요일부터 */
+const SUN_FIRST = [0, 1, 2, 3, 4, 5, 6];
 
 function Tile({ label, value, sub }: { label: string; value: ReactNode; sub?: ReactNode }) {
   return (
@@ -45,7 +47,7 @@ function StudyMonth() {
   const sessions = useMemo(() => liveStudy(snap.db), [snap.db]);
   const [sel, setSel] = useState<string | null>(null);
   const first = month;
-  const start = addDays(first, -((first.getDay() + 6) % 7));
+  const start = addDays(first, -first.getDay());
   const cells = Array.from({ length: 42 }, (_, i) => addDays(start, i));
   const secOf = (d: Date) => {
     const s = new Date(d.getFullYear(), d.getMonth(), d.getDate(), settings.dayStartHour).getTime();
@@ -67,7 +69,7 @@ function StudyMonth() {
         </IconButton>
       </div>
       <div className="grid grid-cols-7 gap-1 text-center text-[11px] text-muted">
-        {MON_FIRST.map((d) => (
+        {SUN_FIRST.map((d) => (
           <span key={d}>{WEEKDAYS[d]}</span>
         ))}
         {cells.map((d) => {
