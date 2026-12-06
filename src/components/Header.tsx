@@ -9,6 +9,7 @@ import { fmtCountdown, fmtDate, fmtTime, startOfDay } from "@/lib/time";
 import { COLOR_HEX } from "@/lib/types";
 import { useNow } from "@/lib/useNow";
 import { useHasBackdrop } from "./Backdrop";
+import { MiniWindowButton } from "./MiniWindow";
 import { usePlanner } from "./PlannerProvider";
 import { cx, IconButton } from "./ui";
 
@@ -223,6 +224,7 @@ export function TopBar({
         <div className="ml-auto flex items-center gap-1.5">
           <InstallButton />
           <SyncPill />
+          <MiniWindowButton />
           {photo && (
             <IconButton label="배경만 보기" onClick={() => setWallpaper(true)}>
               {/* 그림 아이콘은 '사진 넣기'로 헷갈려서 눈 모양 */}
