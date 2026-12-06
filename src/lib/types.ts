@@ -92,6 +92,8 @@ export interface Activity extends Row {
   color: ColorKey;
   category_id: string | null;
   created_at: string;
+  /** 붙인 사진 — 드라이브 '한 일 사진' 폴더의 파일 id(lib/taskPhoto.ts). 없으면 null/없음 */
+  photo_id?: string | null;
 }
 
 /** 공부 타이머 과목(열품타 방식) */

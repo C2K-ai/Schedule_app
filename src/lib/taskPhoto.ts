@@ -9,6 +9,8 @@ import { DRIVE_BUCKET, driveError, uploadFile } from "./drive";
 import { shrinkPhoto } from "./photo";
 
 export const TASK_PHOTO_FOLDER = "일정 사진";
+/** '한 일' 기록 사진이 들어가는 드라이브 폴더 */
+export const ACTIVITY_PHOTO_FOLDER = "한 일 사진";
 const CACHE = "must-task-photos";
 const cacheKey = (id: string) => `/__task-photo/${id}`;
 
@@ -45,10 +47,16 @@ export function photoFileName(title: string): string {
 }
 
 /** 고른 사진을 줄여서 드라이브에 올린다 → 파일 id. onProgress 는 0~1 */
-export async function uploadTaskPhoto(sb: SupabaseClient, file: File, title: string, onProgress?: (p: number) => void): Promise<string> {
+export async function uploadTaskPhoto(
+  sb: SupabaseClient,
+  file: File,
+  title: string,
+  onProgress?: (p: number) => void,
+  folder: string = TASK_PHOTO_FOLDER,
+): Promise<string> {
   const p = await shrinkPhoto(file);
   const blob = await (await fetch(p.preview)).blob();
-  const f = await uploadFile(sb, new File([blob], photoFileName(title), { type: "image/jpeg" }), onProgress, undefined, undefined, TASK_PHOTO_FOLDER);
+  const f = await uploadFile(sb, new File([blob], photoFileName(title), { type: "image/jpeg" }), onProgress, undefined, undefined, folder);
   await cachePut(f.id, blob);
   return f.id;
 }

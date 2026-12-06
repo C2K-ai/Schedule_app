@@ -1101,7 +1101,9 @@ export const activityMinutes = (a: Activity) =>
 export function saveActivity(store: PlannerStore, input: Omit<Activity, "created_at" | "updated_at" | "deleted_at" | "id"> & { id?: string }) {
   const id = input.id ?? uuid();
   const cur = store.db.activities[id];
-  const row: Activity = { ...input, id, created_at: cur?.created_at ?? nowIso(), updated_at: nowIso(), deleted_at: null };
+  // 사진 칸을 안 넘긴 저장(다른 곳에서 고칠 때)이면 붙어 있던 사진을 그대로 둔다
+  const keepPhoto = input.photo_id === undefined && cur?.photo_id ? { photo_id: cur.photo_id } : {};
+  const row: Activity = { ...input, ...keepPhoto, id, created_at: cur?.created_at ?? nowIso(), updated_at: nowIso(), deleted_at: null };
   store.put("activities", row);
   return row;
 }

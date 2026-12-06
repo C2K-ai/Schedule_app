@@ -108,7 +108,7 @@
 | 알림(앱 안 알람·서버 푸시) | `ReminderEngine.tsx`, `lib/reminders.ts`, `lib/push.ts`(`ensurePush` — 열 때마다 구독 살피고 고침), `PushHealthCard.tsx`(폰 '알림 켜기' 카드), `public/sw.js`, Edge `send-due-notifications`·`notification-action` |
 | 오늘 브리핑(앱을 켤 때·서버 아침 푸시) | `lib/briefing.ts`·`Briefing.tsx`(앱), Edge `send-due-notifications/briefing.ts`(같은 모양 — 시각 순서 + 시간 미정, **시간표 수업은 안 넣음**), 기기별 시각 `push_subscriptions.briefing_time`(폰 기본 07:00) |
 | 알람 방식(소리·진동·무음) | 설정 `alarmMode` + `lib/settings.ts` `alarmOutput`(무엇을 낼지) → `ReminderEngine` fire · `AlarmOverlay`(`ScreenFlash`) · `Enforcement` `OverdueSiren`, CSS `.alarm-flash` |
-| 일정 사진 | `lib/taskPhoto.ts`(줄여서 드라이브 '일정 사진' 폴더에 올림·기기 캐시), `TaskPhoto.tsx`(맨 위 크게·화면 가득), `TaskEditor.tsx`(붙이기·바꾸기·빼기·취소 때 치움), 일정 `photo_id`, DB `20261103000000_task_photo` |
+| 일정·한 일 사진 | `lib/taskPhoto.ts`(줄여서 드라이브 '일정 사진'·'한 일 사진' 폴더에 올림·기기 캐시), `PhotoAttach.tsx`(`usePhotoAttach` — 붙이기·바꾸기·빼기·취소 때 치움, 두 창이 같이 씀), `TaskPhoto.tsx`(맨 위 크게·화면 가득), `TaskEditor.tsx`·`ActivityEditor.tsx`, 일정·한 일 `photo_id`, DB `20261103000000_task_photo`·`20261127000000_activity_photo` |
 | 폰 잠금화면 일정 카드 | `lib/lockCard.ts`, `LockCardSync.tsx`, `public/sw.js`(lock-card) |
 | 테마·배경 | `globals.css`(data-palette), `lib/backgrounds.ts`, `BackgroundPicker.tsx`, `Backdrop.tsx`, `public/themes/bg/` |
 | 설정 | `SettingsSheet.tsx`, `lib/settings.ts`(기본값), `lib/types.ts`(Settings 타입) |
@@ -121,7 +121,7 @@
 
 ## 4. 서버(Supabase) 현재 상태
 
-- **적용된 마이그레이션**: `20261005000000_init` ~ `20261103000000_task_photo` 전부(그 사이 `20261018000000_security_hardening`·`20261031000000_ai_key_swap`).
+- **적용된 마이그레이션**: `20261005000000_init` ~ `20261127000000_activity_photo` 전부(그 사이 `20261018000000_security_hardening`·`20261031000000_ai_key_swap`·`20261103000000_task_photo`).
   `20261008000500_admin_guards` 는 **앞쪽(마지막 관리자 보호 트리거)만 적용**(2026-10-08). 뒤쪽 `must-cleanup` 크론에
   "7일 지난 크론 실행 기록 지우기" 넣는 부분은 DELETE 문 때문에 MCP 승인 창이 60초 안에 안 떠서 미적용 —
   필요하면 대시보드 SQL Editor 에서 그 파일의 `do $do$ … $do$;` 블록만 실행.
@@ -391,6 +391,12 @@
    (tag `must-<id>`)이 알림창에 떠 있는 동안 비킴(sw.js drawLock). 알림을 밀어 지우면(notificationclose)·눌러 닫으면·앱이 치우면(`must:lock-refresh`) 다시 나옴.
    '오늘 할 일 n개'처럼 일정 하나가 아닌 카드는 그대로. sw.js **must-v13**. 시험: 단위 118(카드 taskId 1), 화면 — CDP 로 SW 에 카드 단계·푸시를 넣어
    같은 일정 알림이 오면 카드가 비켜 한 장 / 다른 일정 알림은 따로 / 알림이 없어지면 카드 다시 / 일정 아닌 카드는 그대로(6), 달력 폰·PC 일~토·11월 첫 줄 1~7일, 주 보기 22~28일.
+44. **'한 일' 기록에도 사진**(2026-11-27 요청, 12-06 배포 — 그 사이 세션이 끊겨 DB 는 12-06 에 적용) — 한 일 창 제목 아래 '사진' → 줄여서 드라이브 **'한 일 사진'** 폴더에,
+   기록엔 `activities.photo_id`. 열면 사진이 맨 위(누르면 화면 가득), 바꾸기·빼기, 취소하면 올린 사진만 지움, 기록을 지우면 사진도. 목록(캘린더 날 칸 '한 일')에 카메라 표시.
+   일정 창과 같은 코드(`PhotoAttach.tsx` usePhotoAttach 로 뽑아 TaskEditor 도 바꿈). `saveActivity` 는 사진 칸을 안 넘기면 있던 사진을 그대로 둠.
+   DB `20261127000000_activity_photo`(적용함): `must_task_photo_owner` 를 한 일에도(내 드라이브 파일만), 드라이브에서 지우면 일정·한 일 둘 다에서 빠짐 — 시험 4개.
+   할 일(일정)은 11/03 부터 일정 창 '사진'으로 붙일 수 있었음(8절 40). 시험: DB 전부, 단위 118, 화면 8(한 일 사진 붙여 기록 → '한 일 사진' 폴더·photo_id·목록 카메라·
+   다시 열면 사진이 제목 위·붙였다 취소하면 그것만 지움 / 할 일 사진 그대로).
 
 ## 9. 테마·배경 구조
 

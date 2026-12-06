@@ -1,7 +1,7 @@
 "use client";
 
-import { Camera, Check, Play, Repeat, RotateCcw, Star, Trash, Volume2 } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { Check, Play, Repeat, RotateCcw, Star, Trash, Volume2 } from "lucide-react";
+import { useMemo, useState } from "react";
 import {
   completeTask,
   createHabit,
@@ -16,13 +16,13 @@ import {
 } from "@/lib/planner";
 import { DURATION_CHOICES, OFFSET_CHOICES } from "@/lib/settings";
 import { findSound, playSound } from "@/lib/sound";
-import { getSupabase } from "@/lib/supabase";
-import { removeTaskPhoto, uploadTaskPhoto } from "@/lib/taskPhoto";
+import { TASK_PHOTO_FOLDER } from "@/lib/taskPhoto";
 import { atTime, fmtOffset, fmtTime, MIN, parseDayKey, toDateInput, toHHMM, WEEKDAYS } from "@/lib/time";
 import { COLOR_HEX, type ColorKey, type ScheduleKind, type Settings, type Task } from "@/lib/types";
 import { useNow } from "@/lib/useNow";
 import { usePlanner, type EditorState } from "./PlannerProvider";
 import { SoundOptions } from "./SoundOptions";
+import { PhotoButton, PhotoUploading, usePhotoAttach } from "./PhotoAttach";
 import { TaskPhoto } from "./TaskPhoto";
 import { Button, Chip, ColorPicker, cx, inputCls, Label, Modal, Segmented, Switch } from "./ui";
 
@@ -95,7 +95,7 @@ export function TaskEditor() {
 }
 
 function EditorBody({ editor }: { editor: EditorState }) {
-  const { closeEditor, openReschedule, store, settings, snap, session } = usePlanner();
+  const { closeEditor, openReschedule, store, settings, snap } = usePlanner();
   const categories = useMemo(() => liveCategories(snap.db), [snap.db]);
   const now = useNow(10_000);
   const task = editor.taskId ? (store.db.tasks[editor.taskId] ?? null) : null;
@@ -112,35 +112,15 @@ function EditorBody({ editor }: { editor: EditorState }) {
   const timed = d.schedule === "timed";
 
   // 사진(드라이브 '일정 사진'에 올리고 일정엔 id 만) — 고르면 바로 올린다. 저장 안 하고 닫으면 이번에 올린 건 지운다
-  const sb = getSupabase();
-  const uid = session.userId;
-  const [photoId, setPhotoId] = useState<string | null>(task?.photo_id ?? null);
-  const [uploading, setUploading] = useState<number | null>(null);
-  const uploaded = useRef<string[]>([]);
-  const photoInput = useRef<HTMLInputElement>(null);
-  const pickPhoto = async (file?: File) => {
-    if (!file) return;
-    if (!sb || !uid) return setErr("사진은 로그인하면 붙일 수 있어요 — 설정 → 동기화에서 로그인해 주세요.");
-    setErr(null);
-    setUploading(0);
-    try {
-      const id = await uploadTaskPhoto(sb, file, d.title, (p) => setUploading(p));
-      uploaded.current.push(id);
-      setPhotoId(id);
-    } catch (e) {
-      setErr((e as Error).message);
-    } finally {
-      setUploading(null);
-    }
-  };
+  const photo = usePhotoAttach({ initial: task?.photo_id ?? null, title: d.title, folder: TASK_PHOTO_FOLDER, onError: setErr });
+  const { photoId, uploading } = photo;
   /** 저장했으면 남은 사진(바꾸기 전 것·안 쓴 것)을 치우고 닫는다 */
   const finish = (kept: string | null) => {
-    for (const id of uploaded.current) if (id !== kept) void removeTaskPhoto(sb, uid, id);
-    if (task?.photo_id && task.photo_id !== kept) void removeTaskPhoto(sb, uid, task.photo_id);
+    photo.commit(kept);
     closeEditor();
   };
   const cancel = () => {
-    for (const id of uploaded.current) void removeTaskPhoto(sb, uid, id);
+    photo.discard();
     closeEditor();
   };
 
@@ -229,7 +209,7 @@ function EditorBody({ editor }: { editor: EditorState }) {
                 if (!sure) return setSure(true);
                 deleteTask(store, task.id);
                 // 지운 일정의 사진도 드라이브에서 치운다
-                for (const id of new Set([...uploaded.current, ...(task.photo_id ? [task.photo_id] : [])])) void removeTaskPhoto(sb, uid, id);
+                photo.removeAll();
                 closeEditor();
               }}
             >
@@ -248,25 +228,10 @@ function EditorBody({ editor }: { editor: EditorState }) {
       }
     >
       <div className="space-y-5">
-        <input
-          ref={photoInput}
-          type="file"
-          accept="image/*"
-          hidden
-          onChange={(e) => void pickPhoto(e.target.files?.[0]).finally(() => (e.target.value = ""))}
-        />
+        {photo.input}
         {/* 사진을 붙인 일정은 열면 사진부터 보인다 */}
-        {photoId && (
-          <TaskPhoto key={photoId} photoId={photoId} onReplace={() => photoInput.current?.click()} onRemove={() => setPhotoId(null)} />
-        )}
-        {uploading !== null && (
-          <div className="overflow-hidden rounded-2xl border border-line bg-surface-2">
-            <p className="px-4 pt-3 text-sm font-semibold">사진 올리는 중… {Math.round(uploading * 100)}%</p>
-            <div className="m-4 mt-2 h-1.5 overflow-hidden rounded-full bg-line">
-              <div className="h-full bg-accent transition-[width]" style={{ width: `${Math.round(uploading * 100)}%` }} />
-            </div>
-          </div>
-        )}
+        {photoId && <TaskPhoto key={photoId} photoId={photoId} onReplace={photo.open} onRemove={() => photo.setPhotoId(null)} />}
+        {uploading !== null && <PhotoUploading progress={uploading} />}
         <input
           autoFocus={!task}
           value={d.title}
@@ -298,15 +263,7 @@ function EditorBody({ editor }: { editor: EditorState }) {
             <Star size={15} fill={d.starred ? "currentColor" : "none"} /> 별표
           </button>
           {!photoId && !(timed && d.repeat && !task) && (
-            <button
-              type="button"
-              onClick={() => photoInput.current?.click()}
-              disabled={uploading !== null}
-              title={sb && uid ? "사진 붙이기 — 일정을 열면 사진부터 보여요" : "로그인하면 사진을 붙일 수 있어요"}
-              className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-surface-2 px-3 text-[13px] font-semibold text-muted transition hover:text-fg disabled:opacity-50"
-            >
-              <Camera size={15} /> 사진
-            </button>
+            <PhotoButton onClick={photo.open} disabled={uploading !== null} canAttach={photo.canAttach} />
           )}
         </div>
 

@@ -1,11 +1,14 @@
 "use client";
 
-import { Check, CircleCheck, Trash } from "lucide-react";
+import { Camera, Check, CircleCheck, Trash } from "lucide-react";
 import { useMemo, useState } from "react";
 import { activityMinutes, deleteActivity, liveCategories, saveActivity } from "@/lib/planner";
 import { atTime, dayKey, fmtSpan, fmtTime, MIN, parseDayKey, toHHMM } from "@/lib/time";
+import { ACTIVITY_PHOTO_FOLDER } from "@/lib/taskPhoto";
 import { COLOR_HEX, type Activity, type Category, type ColorKey } from "@/lib/types";
+import { PhotoButton, PhotoUploading, usePhotoAttach } from "./PhotoAttach";
 import { usePlanner, type ActivityEditorState } from "./PlannerProvider";
+import { TaskPhoto } from "./TaskPhoto";
 import { Button, ColorPicker, cx, inputCls, Label, Modal, Segmented } from "./ui";
 
 interface Draft {
@@ -87,8 +90,15 @@ function ActivityEditorBody({ editor }: { editor: ActivityEditorState }) {
   const set = (p: Partial<Draft>) => setD({ ...d, ...p });
   const win = d.timed ? windowOf(d) : null;
   const span = win ? win.end.getTime() - win.start.getTime() : 0;
+  // 사진(드라이브 '한 일 사진'에 올리고 기록엔 id 만) — PhotoAttach.tsx
+  const photo = usePhotoAttach({ initial: current?.photo_id ?? null, title: d.title, folder: ACTIVITY_PHOTO_FOLDER, onError: setErr });
+  const cancel = () => {
+    photo.discard();
+    closeActivity();
+  };
 
   const save = () => {
+    if (photo.uploading !== null) return setErr("사진을 올리는 중이에요 — 끝나면 저장해 주세요.");
     const title = d.title.trim();
     if (!title) return setErr("무엇을 했는지 적어 주세요");
     if (win && span > 24 * 60 * MIN) return setErr("한 번에 24시간까지 기록할 수 있어요");
@@ -101,7 +111,9 @@ function ActivityEditorBody({ editor }: { editor: ActivityEditorState }) {
       ends_at: win ? win.end.toISOString() : null,
       color: d.color,
       category_id: d.categoryId,
+      photo_id: photo.photoId,
     });
+    photo.commit(photo.photoId);
     closeActivity();
   };
 
@@ -109,13 +121,14 @@ function ActivityEditorBody({ editor }: { editor: ActivityEditorState }) {
     if (!current) return;
     if (!sure) return setSure(true);
     deleteActivity(store, current.id);
+    photo.removeAll();
     closeActivity();
   };
 
   return (
     <Modal
       open
-      onClose={closeActivity}
+      onClose={cancel}
       title={
         <span className="inline-flex items-center gap-2">
           <CircleCheck size={20} className="text-did" /> {current ? "한 일 고치기" : "한 일 기록"}
@@ -130,20 +143,27 @@ function ActivityEditorBody({ editor }: { editor: ActivityEditorState }) {
             </Button>
           )}
           <div className="ml-auto flex gap-2">
-            <Button variant="ghost" onClick={closeActivity}>
+            <Button variant="ghost" onClick={cancel}>
               취소
             </Button>
             <button
               onClick={save}
-              className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-did px-4 text-sm font-semibold text-[#04201d] transition hover:brightness-110"
+              disabled={photo.uploading !== null}
+              className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-did px-4 text-sm font-semibold text-[#04201d] transition hover:brightness-110 disabled:opacity-60"
             >
-              <Check size={16} strokeWidth={2.75} /> {current ? "저장" : "기록"}
+              <Check size={16} strokeWidth={2.75} /> {photo.uploading !== null ? "사진 올리는 중…" : current ? "저장" : "기록"}
             </button>
           </div>
         </div>
       }
     >
       <div className="space-y-5">
+        {photo.input}
+        {/* 사진을 붙인 기록은 열면 사진부터 보인다 */}
+        {photo.photoId && (
+          <TaskPhoto key={photo.photoId} photoId={photo.photoId} onReplace={photo.open} onRemove={() => photo.setPhotoId(null)} />
+        )}
+        {photo.uploading !== null && <PhotoUploading progress={photo.uploading} />}
         <input
           autoFocus={!current}
           value={d.title}
@@ -152,6 +172,11 @@ function ActivityEditorBody({ editor }: { editor: ActivityEditorState }) {
           placeholder="무엇을 했나요? 예: 헬스 1시간, 보고서 초안"
           className={cx(inputCls, "h-12 text-lg font-semibold focus:border-did")}
         />
+        {!photo.photoId && photo.uploading === null && (
+          <div>
+            <PhotoButton onClick={photo.open} canAttach={photo.canAttach} />
+          </div>
+        )}
 
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-3">
           <div>
@@ -256,7 +281,10 @@ export function ActivityRow({ a, categories }: { a: Activity; categories: Catego
           <Check size={14} strokeWidth={3} className="text-[#0b0c10]" />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[15px] font-semibold">{a.title}</span>
+          <span className="block truncate text-[15px] font-semibold">
+            {a.title}
+            {a.photo_id && <Camera size={13} className="ml-1.5 inline align-[-1px] text-muted" aria-label="사진 있음" />}
+          </span>
           <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted">
             {a.starts_at && a.ends_at ? (
               <span className="font-mono tabular-nums">
