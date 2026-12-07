@@ -326,22 +326,38 @@ function MiniCalendar({ pinned = false, canPin = false, onPin, onClose }: { pinn
     completeTask(store, t.id);
   };
 
-  /** 아래 목록 접기·펴기 — 접으면 창을 달력만큼 줄이고, 펴면 접기 전 높이로(보통 창·항상 위 창 둘 다) */
-  const toggleList = () => {
-    const nextOpen = !listOpen;
+  /**
+   * 아래 목록 접기·펴기 — 접으면 달력만 남기고 창을 달력 높이로 줄이고(사용자가 보내 준 모양 그대로), 펴면 접기 전 높이로.
+   * 접는 건 날짜 줄(▾), 펴는 건 달력에서 날짜 누르기. 보통 창·항상 위 창 둘 다.
+   */
+  const setOpen = (nextOpen: boolean) => {
+    if (nextOpen === listOpen) return;
     const w = rootRef.current?.ownerDocument.defaultView;
     if (w && !nextOpen) save(TALL_KEY, String(w.innerHeight));
     flushSync(() => setListOpen(nextOpen));
     save(LIST_KEY, nextOpen ? "1" : "0");
-    if (!w) return;
-    const want = nextOpen ? Number(load(TALL_KEY)) || 600 : Math.ceil(topRef.current?.getBoundingClientRect().height ?? 0);
-    if (!want || (nextOpen ? want <= w.innerHeight : want >= w.innerHeight)) return;
+    // 접기 → 아래 효과가 창을 달력 높이로 맞춘다 / 펴기 → 접기 전 높이로
+    const tall = Number(load(TALL_KEY)) || 600;
+    if (!nextOpen || !w || tall <= w.innerHeight) return;
+    try {
+      w.resizeBy(0, tall - w.innerHeight);
+    } catch {
+      /* 창 크기를 못 바꾸는 곳 — 목록만 펴진다 */
+    }
+  };
+
+  // 접혀 있는 동안(접었을 때·접힌 채로 열렸을 때) 창 높이를 달력에 딱 맞춘다 — 못 바꾸는 창이면 그대로
+  useEffect(() => {
+    if (listOpen) return;
+    const w = rootRef.current?.ownerDocument.defaultView;
+    const want = Math.ceil(topRef.current?.getBoundingClientRect().height ?? 0);
+    if (!w || !want || want === w.innerHeight) return;
     try {
       w.resizeBy(0, want - w.innerHeight);
     } catch {
-      /* 창 크기를 못 바꾸는 곳 — 목록만 접힌다 */
+      /* 그대로 */
     }
-  };
+  }, [listOpen]);
 
   return (
     <div ref={rootRef} className="flex h-dvh flex-col overflow-hidden bg-bg text-fg select-none">
@@ -394,7 +410,11 @@ function MiniCalendar({ pinned = false, canPin = false, onPin, onClose }: { pinn
             return (
               <button
                 key={k}
-                onClick={() => setSel(k === today ? null : k)}
+                onClick={() => {
+                  setSel(k === today ? null : k);
+                  setOpen(true); // 접혀 있으면 그날 목록을 펴서 보여 준다
+                }}
+                title={listOpen ? undefined : "누르면 그날 일정이 펼쳐져요"}
                 className={cx(
                   "flex h-9 flex-col items-center justify-center rounded-lg font-mono text-[13px] tabular-nums transition",
                   k === day ? "bg-accent font-bold text-accent-fg" : "hover:bg-surface-2",
@@ -409,15 +429,17 @@ function MiniCalendar({ pinned = false, canPin = false, onPin, onClose }: { pinn
             );
           })}
         </div>
+      </div>
 
-        <div className="border-t border-line px-3 pt-2 pb-2">
+      {listOpen && (
+        <div className="shrink-0 border-t border-line px-3 pt-2 pb-2">
           <button
-            onClick={toggleList}
-            aria-expanded={listOpen}
-            title={listOpen ? "목록 접기 — 창이 달력만큼 줄어요" : "목록 펴기"}
+            onClick={() => setOpen(false)}
+            aria-expanded
+            title="목록 접기 — 달력만 남고 창이 줄어요(날짜를 누르면 다시 펼쳐져요)"
             className="-mx-1 flex w-[calc(100%+0.5rem)] items-center gap-1 rounded-lg px-1 py-0.5 text-left text-xs font-semibold text-muted hover:bg-surface-2 hover:text-fg"
           >
-            <ChevronDown size={14} className={cx("shrink-0 transition-transform", !listOpen && "-rotate-90")} />
+            <ChevronDown size={14} className="shrink-0" />
             <span className="min-w-0 flex-1 truncate">
               {d.getMonth() + 1}월 {d.getDate()}일 ({WEEKDAYS[d.getDay()]}){day === today ? " · 오늘" : ""}
               {left ? ` · 남은 일정 ${left}개` : ""}
@@ -431,7 +453,7 @@ function MiniCalendar({ pinned = false, canPin = false, onPin, onClose }: { pinn
             </p>
           )}
         </div>
-      </div>
+      )}
 
       {listOpen && (
         <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-2.5">
