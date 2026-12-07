@@ -71,7 +71,7 @@ await db.exec(readFileSync(new URL("../migrations/20261008000200_career.sql", im
 await db.exec(readFileSync(new URL("../migrations/20261008000200_career.sql", import.meta.url), "utf8"));
 await db.exec(readFileSync(new URL("../migrations/20261008000300_briefing.sql", import.meta.url), "utf8"));
 await db.exec(readFileSync(new URL("../migrations/20261008000300_briefing.sql", import.meta.url), "utf8"));
-for (const f of ["20261008000400_admin.sql", "20261008000500_admin_guards.sql", "20261009000000_approval.sql", "20261009000100_drive.sql", "20261009000200_drive_lock.sql", "20261009000300_member_name.sql", "20261010000000_activities.sql", "20261011000000_diary.sql", "20261012000000_drive_folder.sql", "20261012000100_drive_rewrite.sql", "20261013000000_habit_range.sql", "20261014000000_calendar_feeds.sql", "20261015000000_marks.sql", "20261016000000_timetable.sql", "20261017000000_timetable_no_tasks.sql", "20261018000000_security_hardening.sql", "20261031000000_ai_key_swap.sql", "20261103000000_task_photo.sql", "20261127000000_activity_photo.sql"]) {
+for (const f of ["20261008000400_admin.sql", "20261008000500_admin_guards.sql", "20261009000000_approval.sql", "20261009000100_drive.sql", "20261009000200_drive_lock.sql", "20261009000300_member_name.sql", "20261010000000_activities.sql", "20261011000000_diary.sql", "20261012000000_drive_folder.sql", "20261012000100_drive_rewrite.sql", "20261013000000_habit_range.sql", "20261014000000_calendar_feeds.sql", "20261015000000_marks.sql", "20261016000000_timetable.sql", "20261017000000_timetable_no_tasks.sql", "20261018000000_security_hardening.sql", "20261031000000_ai_key_swap.sql", "20261103000000_task_photo.sql", "20261127000000_activity_photo.sql", "20261206000000_task_position.sql"]) {
   await db.exec(readFileSync(new URL(`../migrations/${f}`, import.meta.url), "utf8"));
   await db.exec(readFileSync(new URL(`../migrations/${f}`, import.meta.url), "utf8"));
 }
@@ -1149,6 +1149,23 @@ await db.exec(`reset role;`);
   const a1b = (await as(B, `select photo_id from public.activities where id = $1`, [a1.id]))[0];
   const tb = (await as(B, `select photo_id from public.tasks where id = $1`, [t.id]))[0];
   ok(a1b.photo_id === null && tb.photo_id === null, "한 일 사진: 드라이브에서 지우면 한 일·일정 둘 다에서 빠짐");
+}
+
+// ── 같은 날 일정 순서(20261206000000_task_position) ──
+{
+  const as = async (uid, sql, params) => {
+    await db.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${uid}', false);`);
+    try {
+      return await q(sql, params);
+    } finally {
+      await db.exec(`reset role;`);
+    }
+  };
+  const t = (await as(B, `insert into public.tasks (title, starts_at, ends_at) values ('순서 시험', now() + interval '3 days', now() + interval '73 hours') returning id, position`))[0];
+  ok(t.position === null, "일정 순서: 처음엔 비어 있음(원래 순서)");
+  await as(B, `update public.tasks set position = 2 where id = $1 returning id`, [t.id]);
+  ok(Number((await as(B, `select position from public.tasks where id = $1`, [t.id]))[0].position) === 2, "일정 순서: 내 일정 순서는 바꿀 수 있음");
+  ok((await as(A, `update public.tasks set position = 9 where id = $1 returning id`, [t.id])).length === 0, "일정 순서: 남의 일정 순서는 못 바꿈");
 }
 
 console.log(failures ? `\n${failures}개 실패` : "\n전부 통과");

@@ -87,6 +87,78 @@ const isOpen = (t: Task) => t.status === "planned" || t.status === "in_progress"
 /** 못 한 일정(놓침·건너뜀) — 누르면 편집 대신 '다시 잡기' 창이 뜬다 */
 export const isMissed = (t: Task) => t.status === "missed" || t.status === "skipped";
 
+// ───────────────────────── 같은 날 순서(끌어서 바꾸기) ─────────────────────────
+//  position = 그날(YYYYMMDD)×ORDER_STEP + 순번(1, 2, 3…), 날짜 없음은 순번만.
+//  날짜를 같이 넣어 두면 일정이 다른 날로 옮겨졌을 때(미루기·다시 잡기·다른 기기·옛 버전 앱 어디서든)
+//  번호가 저절로 무효가 된다 — 옮겨 간 날에선 '새로 넣은 것'처럼 맨 뒤에 기본 순서로.
+
+export const ORDER_STEP = 10_000;
+
+/** 순서 번호의 날짜 부분 — 날짜 없음은 0 */
+export const orderDay = (t: Task) => (isSomeday(t) ? 0 : Number(dayKey(new Date(t.starts_at)).replaceAll("-", "")));
+
+/** 사용자가 정한 순번(그날 것일 때만). 안 정했거나 다른 날 번호면 null */
+export function manualRank(t: Task): number | null {
+  const p = t.position;
+  if (p == null || !Number.isFinite(p)) return null;
+  return Math.floor(p / ORDER_STEP) === orderDay(t) ? p % ORDER_STEP : null;
+}
+
+type Cmp = (a: Task, b: Task) => number;
+
+/** 정한 순서가 있는 것 먼저(번호 순), 안 정한 것(새로 넣은 것·다른 날에서 온 것)은 그 뒤에 기본 순서로 */
+export const withManualOrder =
+  (def: Cmp): Cmp =>
+  (a, b) => {
+    const ra = manualRank(a);
+    const rb = manualRank(b);
+    if (ra != null && rb != null) return ra - rb || def(a, b);
+    if (ra != null) return -1;
+    if (rb != null) return 1;
+    return def(a, b);
+  };
+
+/** 같은 날 기본 순서 — 시각 일정 먼저(시각 순), 날짜만은 그 뒤(만든 순). 날짜만은 그날 0시라 시각만으로는 앞에 와 버린다 */
+const dayDefault: Cmp = (a, b) =>
+  Number(!isTimed(a)) - Number(!isTimed(b)) ||
+  a.starts_at.localeCompare(b.starts_at) ||
+  a.created_at.localeCompare(b.created_at) ||
+  a.id.localeCompare(b.id);
+
+/** 같은 날 목록 순서(작업 탭 오늘·내일, 캘린더 그날, 미니 창) */
+export const dayOrder = withManualOrder(dayDefault);
+
+/** 날짜 없음 목록 순서 — 기본은 별표 먼저, 최근에 만든 것 먼저 */
+export const somedayOrder = withManualOrder(
+  (a, b) => Number(b.starred) - Number(a.starred) || b.created_at.localeCompare(a.created_at) || a.id.localeCompare(b.id),
+);
+
+/**
+ * 같은 날(또는 날짜 없음) 목록을 끌어서 순서를 바꿨을 때. ids = 화면에 보이던 줄들의 새 순서.
+ * 화면에 안 보이던 같은 날 일정(완료·필터로 숨은 것·내일 습관 회차)은 제자리를 지키고, 보이던 것들만 그 자리들 안에서 바뀐다.
+ * 그날 전체에 번호를 다시 매겨 바뀐 줄만 한 번에 저장한다. 날짜 없음은 아직 할 것(예정·진행 중)만 센다(끝낸 게 쌓여도 가볍게).
+ */
+export function reorderTasks(store: PlannerStore, ids: string[]) {
+  const all = store.db.tasks;
+  const first = ids.map((id) => all[id]).find((t) => t && !t.deleted_at);
+  if (!first) return;
+  const day = orderDay(first);
+  const someday = day === 0;
+  const peers = Object.values(all)
+    .filter((t) => !t.deleted_at && orderDay(t) === day && (!someday || isOpen(t)))
+    .sort(someday ? somedayOrder : dayOrder);
+  const inPeers = new Set(peers.map((t) => t.id));
+  const moving = ids.filter((id, i) => inPeers.has(id) && ids.indexOf(id) === i);
+  const set = new Set(moving);
+  let k = 0;
+  const full = peers.map((t) => (set.has(t.id) ? moving[k++] : t.id));
+  const patches = full.flatMap((id, n) => {
+    const position = day * ORDER_STEP + n + 1;
+    return all[id].position === position ? [] : [{ id, patch: { position } }];
+  });
+  if (patches.length) store.patchMany("tasks", patches);
+}
+
 /** 작업 탭 목록 — 습관 회차는 오늘 것만 보여 준다(앞으로 7일치가 미리 만들어져 있어 목록이 넘친다) */
 export function groupTasks(tasks: Task[], now: Date): TaskGroups {
   const today = dayKey(now);
@@ -119,10 +191,11 @@ export function groupTasks(tasks: Task[], now: Date): TaskGroups {
       ? Number(!isTimed(a)) - Number(!isTimed(b)) || a.starts_at.localeCompare(b.starts_at)
       : a.starts_at.localeCompare(b.starts_at);
   g.overdue.sort(byTime);
-  g.today.sort((a, b) => Number(!isTimed(a)) - Number(!isTimed(b)) || a.starts_at.localeCompare(b.starts_at));
-  g.tomorrow.sort(byTime);
+  // 오늘·내일·날짜 없음은 끌어서 정한 순서가 먼저(여러 날이 섞인 지난·다가오는 일정은 시각 순 그대로)
+  g.today.sort(dayOrder);
+  g.tomorrow.sort(dayOrder);
   g.later.sort(byTime);
-  g.someday.sort((a, b) => Number(b.starred) - Number(a.starred) || b.created_at.localeCompare(a.created_at));
+  g.someday.sort(somedayOrder);
   g.doneToday.sort((a, b) => (b.completed_at ?? "").localeCompare(a.completed_at ?? ""));
   g.missedToday.sort((a, b) => a.starts_at.localeCompare(b.starts_at));
   return g;

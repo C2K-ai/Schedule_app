@@ -57,6 +57,11 @@ export interface Task extends Row {
   starred: boolean;
   /** 붙인 사진 — 드라이브 '일정 사진' 폴더의 파일 id(lib/taskPhoto.ts). 없으면 null/없음 */
   photo_id?: string | null;
+  /**
+   * 같은 날 목록에서 끌어서 정한 순서 — 그날(YYYYMMDD)×10000 + 순번, 날짜 없음은 순번만(planner.ts manualRank).
+   * 다른 날로 옮기면 날짜가 안 맞아 저절로 '안 정함'이 된다. 없으면 null/없음(기본 순서)
+   */
+  position?: number | null;
 }
 
 export type ScheduleKind = "timed" | "day" | "someday";

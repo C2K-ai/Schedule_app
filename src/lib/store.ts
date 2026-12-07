@@ -316,6 +316,28 @@ export class PlannerStore {
     return (this.snap.db[table][id] as DB[T][string] | undefined) ?? null;
   }
 
+  /** 여러 행을 한 번에 고친다 — 화면 갱신·기기 저장·올리기 예약을 한 번만(일정 순서 바꾸기처럼 여러 줄이 같이 바뀔 때) */
+  patchMany<T extends TableName>(table: T, patches: { id: string; patch: Partial<DB[T][string]> }[]) {
+    const rows = { ...this.snap.db[table] } as Record<string, DB[T][string]>;
+    const changed: DB[T][string][] = [];
+    const at = nowIso();
+    for (const { id, patch } of patches) {
+      const cur = rows[id];
+      if (!cur) continue;
+      const next = { ...cur, ...patch, updated_at: at, ...(this.userId ? { user_id: this.userId } : {}) } as DB[T][string];
+      rows[id] = next;
+      changed.push(next);
+    }
+    if (!changed.length) return;
+    this.emit({ db: { ...this.snap.db, [table]: rows } as DB });
+    this.persist();
+    this.enqueueMany(
+      table,
+      changed.map((r) => r as unknown as Record<string, unknown>),
+      "upsert",
+    );
+  }
+
   saveProfile(patch: Partial<Profile>) {
     const cur = this.snap.db.profile;
     const next: Profile = {
@@ -378,10 +400,16 @@ export class PlannerStore {
 
   // ───────────── 동기화: 올리기 ─────────────
   private enqueue(table: AnyTable, row: Record<string, unknown>, mode: OutboxItem["mode"]) {
+    this.enqueueMany(table, [row], mode);
+  }
+
+  private enqueueMany(table: AnyTable, rows: Record<string, unknown>[], mode: OutboxItem["mode"]) {
     if (!this.remote) return;
-    const id = String(row.id);
-    this.outbox = this.outbox.filter((o) => !(o.table === table && o.id === id));
-    this.outbox.push({ table, id, mode, row, tries: 0 });
+    for (const row of rows) {
+      const id = String(row.id);
+      this.outbox = this.outbox.filter((o) => !(o.table === table && o.id === id));
+      this.outbox.push({ table, id, mode, row, tries: 0 });
+    }
     this.persistOutbox();
     this.emit({}, { pending: this.outbox.length });
     this.scheduleFlush(250);

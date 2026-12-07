@@ -109,6 +109,8 @@
 | 오늘 브리핑(앱을 켤 때·서버 아침 푸시) | `lib/briefing.ts`·`Briefing.tsx`(앱), Edge `send-due-notifications/briefing.ts`(같은 모양 — 시각 순서 + 시간 미정, **시간표 수업은 안 넣음**), 기기별 시각 `push_subscriptions.briefing_time`(폰 기본 07:00) |
 | 알람 방식(소리·진동·무음) | 설정 `alarmMode` + `lib/settings.ts` `alarmOutput`(무엇을 낼지) → `ReminderEngine` fire · `AlarmOverlay`(`ScreenFlash`) · `Enforcement` `OverdueSiren`, CSS `.alarm-flash` |
 | 일정·한 일 사진 | `lib/taskPhoto.ts`(줄여서 드라이브 '일정 사진'·'한 일 사진' 폴더에 올림·기기 캐시), `PhotoAttach.tsx`(`usePhotoAttach` — 붙이기·바꾸기·빼기·취소 때 치움, 두 창이 같이 씀), `TaskPhoto.tsx`(맨 위 크게·화면 가득), `TaskEditor.tsx`·`ActivityEditor.tsx`, 일정·한 일 `photo_id`, DB `20261103000000_task_photo`·`20261127000000_activity_photo` |
+| 같은 날 일정 순서(끌어서 바꾸기) | `Reorder.tsx`(`useReorder` — PC 손잡이·키보드 ↑↓·Esc, 폰 길게 눌러 끌기), `TasksTab.tsx` `SortableTasks`(오늘·내일·날짜 없음), `CalendarTab.tsx` 그날 칸, `lib/planner.ts`(`dayOrder`·`somedayOrder`·`reorderTasks`·`manualRank`), `store.patchMany`, 일정 `position`(그날 YYYYMMDD×10000+순번), DB `20261206000000_task_position` |
+| PC 미니 창(항상 위 작은 달력) | `MiniWindow.tsx`(Document Picture-in-Picture + createPortal), 위쪽 막대 버튼(`Header.tsx`) |
 | 폰 잠금화면 일정 카드 | `lib/lockCard.ts`, `LockCardSync.tsx`, `public/sw.js`(lock-card) |
 | 테마·배경 | `globals.css`(data-palette), `lib/backgrounds.ts`, `BackgroundPicker.tsx`, `Backdrop.tsx`, `public/themes/bg/` |
 | 설정 | `SettingsSheet.tsx`, `lib/settings.ts`(기본값), `lib/types.ts`(Settings 타입) |
@@ -121,7 +123,7 @@
 
 ## 4. 서버(Supabase) 현재 상태
 
-- **적용된 마이그레이션**: `20261005000000_init` ~ `20261127000000_activity_photo` 전부(그 사이 `20261018000000_security_hardening`·`20261031000000_ai_key_swap`·`20261103000000_task_photo`).
+- **적용된 마이그레이션**: `20261005000000_init` ~ `20261206000000_task_position` 전부(그 사이 `20261018000000_security_hardening`·`20261031000000_ai_key_swap`·`20261103000000_task_photo`·`20261127000000_activity_photo`).
   `20261008000500_admin_guards` 는 **앞쪽(마지막 관리자 보호 트리거)만 적용**(2026-10-08). 뒤쪽 `must-cleanup` 크론에
   "7일 지난 크론 실행 기록 지우기" 넣는 부분은 DELETE 문 때문에 MCP 승인 창이 60초 안에 안 떠서 미적용 —
   필요하면 대시보드 SQL Editor 에서 그 파일의 `do $do$ … $do$;` 블록만 실행.
@@ -403,6 +405,14 @@
    여는 데 클릭 한 번 필요(브라우저 규칙), 폰은 안 됨. 함정: 미니 창 문서는 about:blank 라 `<link>` CSS 를 복제해도 헤드리스에선 안 받아짐 →
    `document.styleSheets` 의 규칙을 글자로 옮기고(상대 url() 은 CSS 파일 기준 절대 주소로 `absolutizeCss`) `<base>` 를 앱 주소로. 시험: 화면 12개
    (지원·버튼·열림·달력·남은 시간·목록·색·배치·미니 창에서 완료 → 앱 데이터·앱에서 완료 → 미니 창·10일 누르기·닫기).
+46. **같은 날 일정 순서 끌어서 바꾸기**(2026-12-06, 사용자 "일정 있으면 순서 위치 바꿀 수 있게") — 작업 탭 '오늘'·'내일'·'날짜 없음', 캘린더 그날 칸.
+   PC: 줄에 올리면 오른쪽 ⋮⋮ 손잡이(마우스 있는 기기만 보임) → 잡고 끌기, 손잡이에서 ↑↓ 한 칸, 끄는 중 Esc 취소. 폰: 줄을 길게 눌러(0.32초, 시간표 블록과 같게) 끌기 —
+   그냥 쓸면 스크롤, 길게 눌렀다 그냥 떼도 완료·열기 안 됨. 여러 날 섞인 '지난 일정'·'다가오는 일정'은 시각 순 그대로. 미니 창 목록도 같은 순서.
+   저장: 일정 `position` = 그날 YYYYMMDD×10000 + 순번(날짜 없음은 순번만) → 다른 날로 옮겨지면(미루기·다시 잡기·다른 기기·옛 버전 어디서든) 번호가 저절로 무효,
+   옮겨 간 날에선 새로 넣은 것처럼 맨 뒤. 정한 순서 없는 것(새로 넣은 것)은 정한 것들 뒤에 기본 순서(시각 일정 → 날짜만). 화면에 안 보이던 같은 날 일정
+   (완료·필터·내일 습관 회차)은 제자리를 지키고 보이던 것만 그 자리들 안에서 바뀜. 바뀐 줄만 `store.patchMany` 로 한 번에 저장(화면·기기 저장·올리기 한 번).
+   DB `20261206000000_task_position`(적용함, 칼럼 하나). 시험: DB 3, 단위 6(합 124), 화면 PC 14·폰 8(손잡이 끌기·새로 고쳐도 그대로·키보드·Esc·캘린더 →
+   작업 탭·미니 창 / 길게 눌러 끌기·쓸면 스크롤·길게 눌렀다 떼기·짧게 누르면 열림).
 
 ## 9. 테마·배경 구조
 

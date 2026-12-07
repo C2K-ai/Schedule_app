@@ -12,6 +12,7 @@ import {
   isTimed,
   liveCategories,
   reopenTask,
+  reorderTasks,
   taskState,
   toggleStar,
 } from "@/lib/planner";
@@ -26,6 +27,7 @@ import { NowStrip } from "./NowBar";
 import { IN_APP } from "./InAppNotice";
 import { MarkChip } from "./MarkEditor";
 import { usePlanner } from "./PlannerProvider";
+import { useReorder, type ReorderBits } from "./Reorder";
 import { Card, cx, Empty } from "./ui";
 
 export type TaskFilter = { kind: "all" } | { kind: "starred" } | { kind: "category"; id: string };
@@ -135,7 +137,18 @@ function dateLabel(iso: string, now: Date) {
   return `${d.getMonth() + 1}/${d.getDate()}(${WEEKDAYS[d.getDay()]})`;
 }
 
-export function TaskRow({ t, categories, showDate = false }: { t: Task; categories: Category[]; showDate?: boolean }) {
+export function TaskRow({
+  t,
+  categories,
+  showDate = false,
+  reorder,
+}: {
+  t: Task;
+  categories: Category[];
+  showDate?: boolean;
+  /** 같은 날 목록에서 끌어서 순서 바꾸기(SortableTasks) */
+  reorder?: ReorderBits;
+}) {
   const { store, settings, openTask, openReschedule } = usePlanner();
   const now = useNow(15_000);
   const st = taskState(t, now, settings.graceMin);
@@ -144,7 +157,16 @@ export function TaskRow({ t, categories, showDate = false }: { t: Task; categori
   const cat = categories.find((c) => c.id === t.category_id);
   const timed = isTimed(t);
   return (
-    <li className={cx("group flex items-center gap-3 rounded-2xl px-3 py-3 transition hover:bg-surface-2/70", st === "overdue" && "bg-danger-soft")}>
+    <li
+      {...reorder?.row}
+      className={cx(
+        "group flex items-center gap-3 rounded-2xl px-3 py-3 transition hover:bg-surface-2/70",
+        st === "overdue" && "bg-danger-soft",
+        // 길게 눌러 끌 때 글자 선택·폰 메뉴가 끼어들지 않게
+        reorder && "select-none [-webkit-touch-callout:none]",
+        reorder?.lifted && "scale-[1.02] bg-surface-2 shadow-lg ring-1 ring-line-strong hover:bg-surface-2",
+      )}
+    >
       <button
         aria-label={done ? "완료 취소" : closed ? "다시 잡기" : "완료"}
         onClick={() => {
@@ -207,7 +229,33 @@ export function TaskRow({ t, categories, showDate = false }: { t: Task; categori
       >
         <Star size={18} fill={t.starred ? "currentColor" : "none"} />
       </button>
+      {reorder?.handle}
     </li>
+  );
+}
+
+/** 같은 날(또는 날짜 없음) 일정 목록 — 끌어서 순서를 바꿀 수 있다(PC 손잡이, 폰 길게 눌러서). 한 줄뿐이면 끌 게 없다 */
+export function SortableTasks({
+  tasks,
+  categories,
+  showDate,
+  className,
+}: {
+  tasks: Task[];
+  categories: Category[];
+  showDate?: boolean;
+  className?: string;
+}) {
+  const { store } = usePlanner();
+  const ids = useMemo(() => tasks.map((t) => t.id), [tasks]);
+  const { bits, listRef } = useReorder(ids, (next) => reorderTasks(store, next));
+  const sortable = tasks.length > 1;
+  return (
+    <ul ref={listRef} className={className}>
+      {tasks.map((t) => (
+        <TaskRow key={t.id} t={t} categories={categories} showDate={showDate} reorder={sortable ? bits(t.id) : undefined} />
+      ))}
+    </ul>
   );
 }
 
@@ -219,6 +267,7 @@ function Group({
   showDate,
   collapsible,
   defaultOpen = true,
+  sortable,
 }: {
   title: ReactNode;
   tasks: Task[];
@@ -227,6 +276,8 @@ function Group({
   showDate?: boolean;
   collapsible?: boolean;
   defaultOpen?: boolean;
+  /** 같은 날 묶음(오늘·내일·날짜 없음) — 끌어서 순서 바꾸기 */
+  sortable?: boolean;
 }) {
   const [open, setOpen] = useState(defaultOpen);
   if (!tasks.length) return null;
@@ -245,13 +296,16 @@ function Group({
       ) : (
         <div className="px-3 py-1.5">{head}</div>
       )}
-      {open && (
-        <ul>
-          {tasks.map((t) => (
-            <TaskRow key={t.id} t={t} categories={categories} showDate={showDate} />
-          ))}
-        </ul>
-      )}
+      {open &&
+        (sortable ? (
+          <SortableTasks tasks={tasks} categories={categories} showDate={showDate} />
+        ) : (
+          <ul>
+            {tasks.map((t) => (
+              <TaskRow key={t.id} t={t} categories={categories} showDate={showDate} />
+            ))}
+          </ul>
+        ))}
     </section>
   );
 }
@@ -385,11 +439,11 @@ export function TasksTab({
         ) : (
           <div className="space-y-3 px-1">
             <Group title="지난 일정" tasks={g.overdue} categories={categories} tone="danger" showDate />
-            <Group title="오늘" tasks={g.today} categories={categories} />
+            <Group title="오늘" tasks={g.today} categories={categories} sortable />
             <Group title="오늘 못 한 일" tasks={g.missedToday} categories={categories} />
-            <Group title="내일" tasks={g.tomorrow} categories={categories} />
+            <Group title="내일" tasks={g.tomorrow} categories={categories} sortable />
             <Group title="다가오는 일정" tasks={g.later} categories={categories} showDate />
-            <Group title="날짜 없음" tasks={g.someday} categories={categories} />
+            <Group title="날짜 없음" tasks={g.someday} categories={categories} sortable />
             <Group title="오늘 완료" tasks={g.doneToday} categories={categories} collapsible defaultOpen={false} />
           </div>
         )}

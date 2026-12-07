@@ -8,7 +8,7 @@ import { Check, ChevronLeft, ChevronRight, PictureInPicture2, X } from "lucide-r
 import { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { marksOnDay } from "@/lib/marks";
-import { completeTask, confirmDone, currentTask, isSomeday, isTimed, nextTask, reopenTask, taskState, tasksOnDay } from "@/lib/planner";
+import { completeTask, confirmDone, currentTask, dayOrder, isSomeday, isTimed, nextTask, reopenTask, taskState, tasksOnDay } from "@/lib/planner";
 import { addDays, dayKey, fmtSpan, fmtTime, parseDayKey, WEEKDAYS } from "@/lib/time";
 import { COLOR_HEX, type Task } from "@/lib/types";
 import { useNow } from "@/lib/useNow";
@@ -123,13 +123,8 @@ function MiniCalendar({ onClose }: { onClose: () => void }) {
     }
     return m;
   }, [tasks]);
-  const list = useMemo(
-    () =>
-      tasksOnDay(tasks, parseDayKey(day)).sort((a, b) =>
-        isTimed(a) !== isTimed(b) ? (isTimed(a) ? -1 : 1) : isTimed(a) ? a.starts_at.localeCompare(b.starts_at) : a.title.localeCompare(b.title),
-      ),
-    [tasks, day],
-  );
+  // 앱의 같은 날 목록과 같은 순서(끌어서 정한 순서 → 없으면 시각 순, 시간 미정은 뒤)
+  const list = useMemo(() => tasksOnDay(tasks, parseDayKey(day)).sort(dayOrder), [tasks, day]);
   const dayMarks = marksOnDay(marks, day);
   const cur = day === today ? currentTask(tasks, now) : null;
   const next = day === today ? nextTask(tasks, now) : null;

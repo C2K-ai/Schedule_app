@@ -2,7 +2,7 @@
 
 import { Bookmark, Check, ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { activitiesOnDay, activityMinutes, dayNoteFor, isSomeday, liveCategories, saveDayNote } from "@/lib/planner";
+import { activitiesOnDay, activityMinutes, dayNoteFor, dayOrder, isSomeday, liveCategories, saveDayNote } from "@/lib/planner";
 import { addDays, dayKey, fmtDate, fmtSpan, MIN, sameDay, startOfDay, WEEKDAYS } from "@/lib/time";
 import { marksOnDay } from "@/lib/marks";
 import { OPEN_TIMETABLE, pendingTimetable } from "@/lib/pending";
@@ -12,7 +12,7 @@ import { ActivityRow, DidButton } from "./ActivityEditor";
 import { Board, type View } from "./Board";
 import { MarkChip } from "./MarkEditor";
 import { usePlanner } from "./PlannerProvider";
-import { TaskRow } from "./TasksTab";
+import { SortableTasks } from "./TasksTab";
 import { TimetableView } from "./TimetableView";
 import { Button, Card, cx, IconButton, Segmented } from "./ui";
 
@@ -103,9 +103,10 @@ function DayPanel({ day }: { day: Date }) {
   const { tasks, activities, marks, snap, openEditor, openActivity, openMark } = usePlanner();
   const categories = useMemo(() => liveCategories(snap.db), [snap.db]);
   const key = dayKey(day);
+  // 그날 일정 — 끌어서 정한 순서가 있으면 그 순서(작업 탭 오늘·내일과 같은 순서)
   const list = tasks
     .filter((t) => !isSomeday(t) && dayKey(new Date(t.starts_at)) === key && t.status !== "skipped")
-    .sort((a, b) => a.starts_at.localeCompare(b.starts_at));
+    .sort(dayOrder);
   const did = activitiesOnDay(activities, key);
   const didMin = did.reduce((n, a) => n + activityMinutes(a), 0);
   const dayMarks = marksOnDay(marks, key);
@@ -136,11 +137,7 @@ function DayPanel({ day }: { day: Date }) {
       {list.length === 0 ? (
         <p className="py-4 text-sm text-muted">이날 일정이 없어요.</p>
       ) : (
-        <ul className="-mx-2 mt-2">
-          {list.map((t) => (
-            <TaskRow key={t.id} t={t} categories={categories} />
-          ))}
-        </ul>
+        <SortableTasks tasks={list} categories={categories} className="-mx-2 mt-2" />
       )}
       <div className="mt-4 border-t border-line pt-4">
         <p className="mb-2 flex items-center gap-1.5 text-[13px] font-bold text-did">
