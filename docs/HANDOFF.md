@@ -110,7 +110,7 @@
 | 알람 방식(소리·진동·무음) | 설정 `alarmMode` + `lib/settings.ts` `alarmOutput`(무엇을 낼지) → `ReminderEngine` fire · `AlarmOverlay`(`ScreenFlash`) · `Enforcement` `OverdueSiren`, CSS `.alarm-flash` |
 | 일정·한 일 사진 | `lib/taskPhoto.ts`(줄여서 드라이브 '일정 사진'·'한 일 사진' 폴더에 올림·기기 캐시), `PhotoAttach.tsx`(`usePhotoAttach` — 붙이기·바꾸기·빼기·취소 때 치움, 두 창이 같이 씀), `TaskPhoto.tsx`(맨 위 크게·화면 가득), `TaskEditor.tsx`·`ActivityEditor.tsx`, 일정·한 일 `photo_id`, DB `20261103000000_task_photo`·`20261127000000_activity_photo` |
 | 같은 날 일정 순서(끌어서 바꾸기) | `Reorder.tsx`(`useReorder` — PC 손잡이·키보드 ↑↓·Esc, 폰 길게 눌러 끌기), `TasksTab.tsx` `SortableTasks`(오늘·내일·날짜 없음), `CalendarTab.tsx` 그날 칸, `lib/planner.ts`(`dayOrder`·`somedayOrder`·`reorderTasks`·`manualRank`), `store.patchMany`, 일정 `position`(그날 YYYYMMDD×10000+순번), DB `20261206000000_task_position` |
-| PC 미니 창(항상 위 작은 달력) | `MiniWindow.tsx`(Document Picture-in-Picture + createPortal), 위쪽 막대 버튼(`Header.tsx`) |
+| PC 미니 창(작은 달력 창) | `MiniWindow.tsx` — 본 앱 버튼(`MiniWindowButton`, `Header.tsx`)이 `window.open(앱주소?mini=1)` → `App.tsx` 가 `MiniApp` 만 그림(`PlannerProvider lite` = 일기 끔, Shell 없음 = 알림 엔진 안 돎). 📌 항상 위 = 미니 창이 연 Document PiP(createPortal). 열림 확인은 BroadcastChannel `must:mini` |
 | 폰 잠금화면 일정 카드 | `lib/lockCard.ts`, `LockCardSync.tsx`, `public/sw.js`(lock-card) |
 | 테마·배경 | `globals.css`(data-palette), `lib/backgrounds.ts`, `BackgroundPicker.tsx`, `Backdrop.tsx`, `public/themes/bg/` |
 | 설정 | `SettingsSheet.tsx`, `lib/settings.ts`(기본값), `lib/types.ts`(Settings 타입) |
@@ -413,6 +413,15 @@
    (완료·필터·내일 습관 회차)은 제자리를 지키고 보이던 것만 그 자리들 안에서 바뀜. 바뀐 줄만 `store.patchMany` 로 한 번에 저장(화면·기기 저장·올리기 한 번).
    DB `20261206000000_task_position`(적용함, 칼럼 하나). 시험: DB 3, 단위 6(합 124), 화면 PC 14·폰 8(손잡이 끌기·새로 고쳐도 그대로·키보드·Esc·캘린더 →
    작업 탭·미니 창 / 길게 눌러 끌기·쓸면 스크롤·길게 눌렀다 떼기·짧게 누르면 열림).
+47. **미니 창 2판**(2026-12-07, 사용자 "다른 탭 가릴지 안 가릴지 정할 수 있게 / DREAM 끌 때 같이 안 꺼지게 / 달력 아래 목록 접을 수 있게") —
+   Document PiP 는 늘 위에 뜨고 연 창이 닫히면 같이 닫혀서(브라우저 규칙) 구조를 바꿈: 미니 창 = 따로 도는 작은 보통 창(`window.open(앱주소?mini=1, "dream-mini", popup)`,
+   `App.tsx` 가 `?mini=1` 이면 `MiniApp` 만 — Shell 이 없어 알림·알람·잠금 카드 엔진은 본 앱만 돎, `PlannerProvider lite` 로 일기 끔). 같은 기기 저장소라
+   storage 이벤트로 양쪽이 바로 같이 바뀌고, 로그인이면 실시간 동기화도 따로. DREAM 을 닫아도 그대로. 📌 = 미니 창이 연 Document PiP(항상 위) — 켤 때마다
+   클릭 한 번 필요, 그동안 원래 미니 창은 안내만 남기고 높이 170 으로 줄어듦(닫으면 위 창도 닫힘), 📌 다시 → 보통 창·원래 크기. PiP 의 ✕ = 둘 다 닫기.
+   아래 목록 접기(`must:mini-list`) → 창을 달력만큼 줄이고(`resizeBy`), 펴면 접기 전 높이(`must:mini-tall`). 창 크기·자리 기억(`must:mini-geom`).
+   다시 누르면: 이 창이 연 미니 창은 앞으로(focus), 다른 DREAM 창이 연 것은 BroadcastChannel ping/pong 으로 알아보고 '이미 떠 있어요' 안내(둘이 안 되게).
+   함정: Next 가 창 제목을 'DREAM' 으로 되돌려서 MutationObserver 로 'DREAM 미니' 유지(작업 표시줄 이름). 시험: 화면 21개(따로 열림·달력만·하나만·양쪽 완료 동기화·
+   DREAM 닫아도 그대로·다시 열어도 하나·📌 켜고 끄기·항상 위 창에서 완료·접기 → 창 줄어듦·다시 열어도 접힘·펴기 → 높이 되돌림·✕ 둘 다 닫힘).
 
 ## 9. 테마·배경 구조
 

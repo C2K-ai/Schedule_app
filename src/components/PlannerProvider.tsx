@@ -137,7 +137,16 @@ export function usePlanner(): Ctx {
 const noopSubscribe = () => () => {};
 const nullSnapshot = () => null;
 
-export function PlannerProvider({ children, splash }: { children: ReactNode; splash: ReactNode }) {
+export function PlannerProvider({
+  children,
+  splash,
+  lite = false,
+}: {
+  children: ReactNode;
+  splash: ReactNode;
+  /** 미니 창 — 일기 엔진을 켜지 않는다(일정만 본다) */
+  lite?: boolean;
+}) {
   const storeRef = useRef<PlannerStore | null>(null);
   const [store, setStore] = useState<PlannerStore | null>(null);
   const [session, setSession] = useState<Session>({ userId: null, email: null, ready: false });
@@ -148,11 +157,11 @@ export function PlannerProvider({ children, splash }: { children: ReactNode; spl
     if (cur && cur.userId === userId) return;
     cur?.dispose();
     // 일기: 로그인하면 계정(cloud), 서버 없는 빌드는 이 기기(device), 서버 있는데 로그아웃이면 꺼 둠(off)
-    const s = new PlannerStore(userId ?? "local", userId, userId ? getSupabase() : null, userId ? "cloud" : cloudEnabled ? "off" : "device");
+    const s = new PlannerStore(userId ?? "local", userId, userId ? getSupabase() : null, lite ? "off" : userId ? "cloud" : cloudEnabled ? "off" : "device");
     s.start();
     storeRef.current = s;
     setStore(s);
-  }, []);
+  }, [lite]);
 
   useEffect(() => {
     const sb = getSupabase();
